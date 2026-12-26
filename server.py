@@ -20,6 +20,40 @@ class NetPulseHandler(BaseHTTPRequestHandler):
         path = parsed_path.path
         query = urllib.parse.parse_qs(parsed_path.query)
 
+        if path.startswith("/ping-stream"):
+            ip = query.get("ip", [""])[0].strip()
+            try:
+                ipaddress.ip_address(ip)
+            except ValueError:
+                self.send_json({"status": "error", "message": "Invalid IP address."}, 400)
+                return
+
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+
+            cmd = ["stdbuf", "-oL", "ping", "-c", "5", ip] if os.name != 'nt' else ["ping", "-n", "5", ip]
+            try:
+                process = subprocess.Popen(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    bufsize=1
+                )
+                for line in process.stdout:
+                    try:
+                        self.wfile.write(f"data: {line}\n\n".encode("utf-8"))
+                        self.wfile.flush()
+                    except Exception:
+                        break
+                process.wait()
+            except Exception:
+                pass
+            return
+
         if path == "/" or path == "/devices":
             self.serve_html("devices.html")
         elif path == "/alerts":
@@ -109,6 +143,13 @@ class NetPulseHandler(BaseHTTPRequestHandler):
                 self.send_json({"status": "error", "message": str(e)}, 500)
         elif path == "/api/alerts/clear":
             database.execute_query("DELETE FROM alerts")
+            try:
+                if database.get_active_engine() == 'sqlite':
+                    database.execute_query("DELETE FROM sqlite_sequence WHERE name='alerts'")
+                else:
+                    database.execute_query("ALTER TABLE alerts AUTO_INCREMENT = 1")
+            except Exception:
+                pass
             self.send_json({"status": "success", "message": "All alerts cleared."})
         elif path == "/api/alerts/export":
             severity = query.get("severity", ["ALL"])[0].upper()

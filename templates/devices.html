@@ -93,7 +93,7 @@
                                     <button class="btn btn-sm btn-outline-info me-1" onclick="showStats({{ d.id }}, '{{ d.name }}')" title="View Statistics">
                                         <i class="bi bi-graph-up"></i> Stats
                                     </button>
-                                    <button class="btn btn-sm btn-outline-primary me-1" onclick="pingDevice({{ d.id }})" title="Execute Ping Diagnostic">
+                                    <button class="btn btn-sm btn-outline-primary me-1" onclick="openPingStream('{{ d.ip_address }}')" title="Execute Live Ping Diagnostic">
                                         <i class="bi bi-activity"></i> Ping
                                     </button>
                                     <button class="btn btn-sm btn-outline-danger" data-device-id="{{ d.id }}" data-device-name="{{ d.name }}" onclick="deleteDevice(this)" title="Remove Device">
@@ -594,7 +594,67 @@ async function submitNewDevice(event) {
 }
 </script>
 
-<!-- Device Type Selection Modal -->
+<!-- Ping Stream Modal -->
+<div class="modal fade" id="pingStreamModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="true" data-bs-keyboard="true">
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h6 class="modal-title fw-bold"><i class="bi bi-terminal text-success me-2"></i>Live Ping Stream: <span id="pingStreamIp"></span></h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close" onclick="stopPingStream()"></button>
+            </div>
+            <div class="modal-body bg-dark text-light p-3">
+                <pre id="pingTerminalOutput" class="mb-0 font-monospace small" style="height: 300px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;"></pre>
+            </div>
+            <div class="modal-footer py-2">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal" onclick="stopPingStream()">Close / Stop</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let currentPingSource = null;
+
+function openPingStream(ip) {
+    document.getElementById("pingStreamIp").textContent = ip;
+    const outputEl = document.getElementById("pingTerminalOutput");
+    outputEl.textContent = "Connecting to ping stream for " + ip + "...\n";
+
+    const modalEl = document.getElementById("pingStreamModal");
+    let modal = bootstrap.Modal.getInstance(modalEl);
+    if (!modal) {
+        modal = new bootstrap.Modal(modalEl);
+    }
+    modal.show();
+
+    if (currentPingSource) {
+        currentPingSource.close();
+    }
+
+    currentPingSource = new EventSource(`/ping-stream?ip=${encodeURIComponent(ip)}`);
+    currentPingSource.onmessage = function(event) {
+        if (event.data) {
+            outputEl.textContent += event.data + "\n";
+            outputEl.scrollTop = outputEl.scrollHeight;
+        }
+    };
+    currentPingSource.onerror = function(error) {
+        currentPingSource.close();
+        currentPingSource = null;
+    };
+}
+
+function stopPingStream() {
+    if (currentPingSource) {
+        currentPingSource.close();
+        currentPingSource = null;
+    }
+}
+
+document.getElementById("pingStreamModal").addEventListener("hidden.bs.modal", function () {
+    stopPingStream();
+});
+</script>
 <div class="modal fade" id="deviceTypeModal" tabindex="-1" aria-hidden="true" style="z-index: 1060;">
     <div class="modal-dialog">
         <div class="modal-content">
@@ -632,7 +692,7 @@ async function submitNewDevice(event) {
         </div>
     </div>
 </div>
-<div class="modal fade" id="deviceStatsModal" tabindex="-1" aria-hidden="true"></div>
+<div class="modal fade" id="deviceStatsModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
             <div class="modal-header">

@@ -18,7 +18,7 @@
         <div class="container-fluid px-4">
             <a class="navbar-brand fw-bold d-flex align-items-center" href="{{ url_for('index') }}">
                 <i class="bi bi-activity text-primary fs-3 me-2"></i>
-                <span>NetPulse <span class="badge bg-primary fs-6 fw-normal ms-1">Institution</span></span>
+                <span>Network performance monitor <span class="badge bg-primary fs-6 fw-normal ms-1">Institution</span></span>
             </a>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarContent">
                 <span class="navbar-toggler-icon"></span>
@@ -43,10 +43,10 @@
                 </ul>
                 <div class="d-flex align-items-center gap-2">
                     <span class="badge bg-secondary-subtle text-secondary border px-3 py-2">
-                        <i class="bi bi-database me-1 text-info"></i> DB: <span id="nav-db-engine">{{ db_engine }}</span>
+                        <i class="bi bi-database me-1 text-info"></i> <span id="nav-db-engine"></span>
                     </span>
                     <span class="badge bg-success-subtle text-success border border-success px-3 py-2">
-                        <i class="bi bi-broadcast me-1"></i> Monitor: Active
+                        <i class="bi bi-broadcast me-1"></i> Monitoring
                     </span>
                     <!-- Theme Toggle Button -->
                     <button class="btn btn-outline-secondary btn-sm ms-2" id="themeToggleBtn" onclick="toggleTheme()" title="Toggle Dark/Light Mode">

@@ -134,10 +134,28 @@ def ping_device(ip_address, count=None, timeout_sec=None, device_type="Workstati
 
 
 _MAC_RE = re.compile(r"^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$")
-_ARP_ROW_RE = re.compile(
-    r"^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+([0-9A-Fa-f]{2}(?:-[0-9A-Fa-f]{2}){5})\s+\w+",
+
+# Windows ARP: 192.168.1.10 aa-bb-cc-dd-ee-ff dynamic
+_WINDOWS_ARP_RE = re.compile(
+    r"^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+"
+    r"([0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5})\s+\w+",
     re.MULTILINE
 )
+
+# Linux arp -a: ? (192.168.1.10) at aa:bb:cc:dd:ee:ff
+_LINUX_ARP_RE = re.compile(
+    r"\(\s*(\d{1,3}(?:\.\d{1,3}){3})\s*\)\s+at\s+"
+    r"([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})",
+    re.IGNORECASE
+)
+
+# Linux ip neigh: 192.168.1.10 dev eth0 lladdr aa:bb:cc:dd:ee:ff
+_IP_NEIGH_RE = re.compile(
+    r"^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+.*?\blladdr\s+"
+    r"([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})",
+    re.MULTILINE | re.IGNORECASE
+)
+
 
 
 def normalize_mac(mac):
@@ -150,7 +168,7 @@ def normalize_mac(mac):
     return cleaned.replace("-", ":").upper()
 
 
-def parse_arp_table(arp_output):
+
     """Parses Windows (`arp -a`) or Linux (`ip neigh` / `arp -a`) output into (ip_to_mac, mac_to_ip) dictionaries."""
     ip_to_mac = {}
     mac_to_ip = {}
@@ -169,23 +187,122 @@ def parse_arp_table(arp_output):
 
 
 def get_arp_mappings():
-    """Reads the local OS ARP table safely across Windows and Linux. Returns empty dicts if unavailable."""
+    """Reads the local OS ARP table safely across Windows and Linux."""
     for cmd in [["arp", "-a"], ["ip", "neigh"]]:
         try:
-            proc = subprocess.run(
+            result = subprocess.run(
                 cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                capture_output=True,
                 text=True,
-                timeout=3
+                timeout=5
             )
-            if proc.returncode == 0 and proc.stdout:
-                parsed = parse_arp_table(proc.stdout)
-                if parsed[0] or parsed[1]:
-                    return parsed
-        except Exception:
+
+            if result.returncode == 0 and result.stdout:
+                return parse_arp_table(result.stdout)
+
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
             continue
+
     return {}, {}
+
+
+def parse_arp_table(arp_output):
+    """Parses Windows and Linux ARP/neighbor table formats."""
+    ip_to_mac = {}
+    mac_to_ip = {}
+
+    if not arp_output:
+        return ip_to_mac, mac_to
+        _ip
+
+    matches = []
+
+    matches.extend(_WINDOWS_ARP_RE.findall(arp_output))
+    matches.extend(_LINUX_ARP_RE.findall(arp_output))
+    matches.extend(_IP_NEIGH_RE.findall(arp_output))
+
+    for ip, raw_mac in matches:
+        try:
+            ipaddress.IPv4Address(ip)
+        except ValueError:
+            continue
+
+        mac = normalize_mac(raw_mac)
+
+        if not mac:
+            continue
+
+        if (
+            mac == "FF:FF:FF:FF:FF:FF"
+            or mac.startswith("01:00:5E:")
+            or mac.startswith("33:33:")
+        ):
+            continue
+
+        ip_to_mac[ip] = mac
+        mac_to_ip[mac] = ip
+
+    return ip_to_mac, mac_to_ip
+
+
+
+    # Stimulate ARP/neighbor discovery.
+    ping_device(
+        str(address),
+        count=1,
+        timeout_sec=1
+    )
+
+    # Check the ARP cache again.
+    ip_to_mac, _ = get_arp_mappings()
+
+    mac_address = ip_to_mac.get(str(address))
+
+    return normalize_mac(mac_address) if mac_address else None
+
+
+def get_mac_for_ip(ip_address):
+    """
+    Actively attempts to discover the MAC address associated
+    with an IPv4 address using the operating system ARP cache.
+
+    A ping attempt is used to stimulate ARP/neighbor discovery.
+    The target does not have to reply to ICMP.
+    """
+    if not ip_address:
+        return None
+
+    try:
+        address = ipaddress.ip_address(ip_address)
+
+        if not isinstance(address, ipaddress.IPv4Address):
+            return None
+
+        if address.is_loopback:
+            return None
+
+        # Check ARP cache first.
+        ip_to_mac, _ = get_arp_mappings()
+        mac_address = ip_to_mac.get(str(address))
+
+        if mac_address:
+            return normalize_mac(mac_address)
+
+        # Stimulate ARP cache.
+        ping_device(
+            str(address),
+            count=1,
+            timeout_sec=1
+        )
+
+        # Check the ARP cache again.
+        ip_to_mac, _ = get_arp_mappings()
+
+        mac_address = ip_to_mac.get(str(address))
+
+        return normalize_mac(mac_address) if mac_address else None
+    except Exception:
+        return None
 
 
 def resolve_hostname(hostname):

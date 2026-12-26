@@ -365,9 +365,14 @@ def api_active_alerts():
 
 @app.route("/api/alerts/clear", methods=["POST"])
 def api_clear_alerts():
-    """Clears all anomaly alerts from the logs."""
+    """Clears all anomaly alerts from the logs and resets auto-increment ID."""
     database.execute_query("DELETE FROM alerts")
-    return jsonify({"status": "success", "message": "All alert logs cleared."})
+    engine = database.get_active_engine()
+    if engine == 'sqlite':
+        database.execute_query("DELETE FROM sqlite_sequence WHERE name='alerts'")
+    else:
+        database.execute_query("ALTER TABLE alerts AUTO_INCREMENT = 1")
+    return jsonify({"status": "success", "message": "All alert logs cleared and ID reset."})
 
 
 @app.route("/api/alerts/export", methods=["GET"])
@@ -413,10 +418,34 @@ def api_resolve_alert(alert_id):
     return jsonify({"status": "success", "message": f"Alert #{alert_id} resolved."})
 
 
-@app.route("/api/interfaces", methods=["GET"])
-def api_interfaces():
-    """Returns local network interface statuses."""
-    return jsonify(monitor.get_interface_status())
+@app.route("/ping-stream", methods=["GET"])
+def ping_stream():
+    ip = request.args.get("ip", "").strip()
+    try:
+        ipaddress.ip_address(ip)
+    except ValueError:
+        return jsonify({"status": "error", "message": "Invalid IP address."}), 400
+
+    def generate():
+        cmd = ["stdbuf", "-oL", "ping", "-c", "5", ip] if os.name != 'nt' else ["ping", "-n", "5", ip]
+        process = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1
+        )
+        try:
+            for line in iter(process.stdout.readline, ''):
+                yield f"data: {line}\n\n"
+            process.stdout.close()
+            process.wait()
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait()
+
+    return Response(generate(), mimetype="text/event-stream", headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache"})
 @app.route("/api/device/<int:device_id>/metrics", methods=["GET"])
 def api_device_metrics(device_id):
     """Returns historical latency, packet loss, and specific device interface status."""
